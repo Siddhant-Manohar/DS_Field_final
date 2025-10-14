@@ -1,0 +1,136 @@
+---
+title: "NYPD_shooting"
+output: pdf_document
+date: "2025-10-14"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Part 1) Importing NYPD Shooting data 
+```{r import_data, echo=TRUE, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(hms)
+url_in <- "https://data.cityofnewyork.us/api/views/833y-fsy8/rows.csv?accessType=DOWNLOAD"
+
+nypd_shootings <- read_csv(url_in)
+
+head(nypd_shootings)
+```
+
+## Part 2) Exploring the Data
+
+First let's see what our columns are and what type of element they have
+
+```{r viewing_columns, echo=TRUE, message=FALSE, warning=FALSE}
+
+cols <- colnames(nypd_shootings)
+types <- sapply(nypd_shootings, function(x) class(x)[1])
+column_info <- data.frame(Column = cols, Type = types, stringsAsFactors = FALSE)
+print(column_info)
+```
+Dimensions of the Data
+```{r dimensions_initial, echo=TRUE, message=FALSE, warning=FALSE}
+dim(nypd_shootings)
+```
+Summary of the Data
+```{r initial_summary, echo=TRUE, message=FALSE, warning=FALSE}
+
+summary(nypd_shootings)
+```
+Some of the columns have the wrong type of variable for what they are so we can correct it
+```{r fix_formats, echo=TRUE, message=FALSE, warning=FALSE}
+#Fixing shooting occur date format
+nypd_shootings$OCCUR_DATE <- as.Date(nypd_shootings$OCCUR_DATE, format = "%m/%d/%Y")
+##Fixing shooting occur time format
+nypd_shootings$OCCUR_TIME <- as_hms(nypd_shootings$OCCUR_TIME)
+#Fixing Boro to be categorical
+nypd_shootings$BORO <- as.factor(nypd_shootings$BORO)
+#Perp Age Group to Factor
+nypd_shootings$PERP_AGE_GROUP <- as.factor(nypd_shootings$PERP_AGE_GROUP)
+#Drop lon_lat since it is a duplicate
+nypd_shootings <- subset(nypd_shootings, select = -Lon_Lat)
+```
+```{r summary_check, echo=TRUE, message=FALSE, warning=FALSE}
+summary(nypd_shootings)
+```
+
+Finding Missing Values
+
+```{r no_miss , echo=TRUE, message=FALSE, warning=FALSE}
+# Count missing values per column
+colSums(is.na(nypd_shootings))
+```
+
+```{r percent_miss, echo=TRUE, message=FALSE, warning=FALSE}
+
+# Percentage of missing values
+colMeans(is.na(nypd_shootings)) * 100
+
+```
+Since there is only a very small percentage missing from Latitude & Longitude, we can just drop these rows. Jurisdiction Code shouldn't be missing so we'll drop those rows too. But it is not uncommon for perpetrator details to be missing so we can leave those missing values as is. The LOC... columns are missing more than half their entries so they will be dropped.
+
+```{r drop_missing, echo=TRUE, message=FALSE, warning=FALSE}
+# Drop rows with missing Latitude, Longitude, or Jurisdiction Code
+nypd_shootings <- nypd_shootings[!is.na(nypd_shootings$Latitude) &
+                                 !is.na(nypd_shootings$Longitude) &
+                                 !is.na(nypd_shootings$JURISDICTION_CODE), ]
+
+# Drop location-related columns with excessive missing values
+nypd_shootings <- subset(nypd_shootings, select = -c(LOC_OF_OCCUR_DESC, LOC_CLASSFCTN_DESC, LOCATION_DESC))
+
+# Percentage of missing values
+colMeans(is.na(nypd_shootings)) * 100
+
+```
+
+
+Check for any duplicated entries
+```{r check_duplicated, echo=TRUE, message=FALSE, warning=FALSE}
+sum(duplicated(nypd_shootings))
+```
+
+
+## Part 3) Visualizing and Analyzing Data
+
+### 1. Shootings by Borough
+
+```{r borough_plot, echo=TRUE, message=FALSE, warning=FALSE}
+# Count shootings by borough
+borough_counts <- nypd_shootings %>%
+  dplyr::count(BORO, name = "Shootings")
+
+# Bar plot
+ggplot(borough_counts, aes(x = reorder(BORO, -Shootings), y = Shootings, fill = BORO)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Total Shootings by Borough",
+       x = "Borough",
+       y = "Number of Shootings") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+It seems that Brooklyn and Bronx have the most shootings while Staten Island has the fewest. I think this would correlate with socioeconomic factors but with the data that we have we can check for distance from the crime to the nearest precinct.
+
+```{r victim_age_plot, echo=TRUE, message=FALSE, warning=FALSE}
+# Clean up uncommon or missing victim age entries
+nypd_shootings <- nypd_shootings %>%
+  dplyr::filter(VIC_AGE_GROUP != "UNKNOWN", VIC_AGE_GROUP != "")
+
+# Bar plot for victim age groups
+ggplot(nypd_shootings, aes(x = VIC_AGE_GROUP, fill = VIC_AGE_GROUP)) +
+  geom_bar() +
+  labs(title = "Distribution of Victim Age Groups",
+       x = "Victim Age Group",
+       y = "Number of Shootings") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+Most of the victims are in the 18-24 and 25-44 age groups suggesting that younger people are more affected by gun violence. I wonder if there are any other significantly correlating factors such as the time of day or maybe there is a correlation between the perpetrators and the victims.
+
+
+
+## Part 4) Biases
+
+From this analysis of NYPD shooting incident data, preliminary data analysis shows that shootings are most frequent in Brooklyn and the Bronx, and that victims are predominantly between 18 and 44 years old. These findings suggest that location and age are key factors in understanding patterns of violence within the city. However, several potential sources of bias exist. The dataset depends on police reports, which may underrepresent certain communities or misclassify incidents due to reporting errors or inconsistencies in data entry. Additionally, missing perpetrator information could bias interpretations of offender demographics.
